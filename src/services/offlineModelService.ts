@@ -8,11 +8,7 @@ import {
   type MarianTranslatorModel,
 } from 'react-native-executorch';
 import { extractArchive } from 'react-native-sherpa-onnx/extraction';
-import {
-  createStreamingTTS,
-  type StreamingTtsEngine,
-  type TtsStreamController,
-} from 'react-native-sherpa-onnx/tts';
+import { createStreamingTTS, type StreamingTtsEngine } from 'react-native-sherpa-onnx/tts';
 import { getSettings, loadSettings, updateSetting } from './settingsService';
 
 export const TRANSLATION_MODEL_SIZE_MB = 114;
@@ -291,7 +287,9 @@ let kokoroSampleRate = 24000;
 let kokoroModelPath: string | null = null;
 let playbackToken = 0;
 let stopPlaybackTimer: ReturnType<typeof setTimeout> | null = null;
-let activeStream: TtsStreamController | null = null;
+let activeStreamDone: Promise<void> | null = null;
+let naturalSerial: Promise<void> = Promise.resolve();
+let latestSpeechRequest = 0;
 
 const getTtsMarker = () => new File(getModelsDir(), TTS_MARKER_FILE);
 const getTtsArchive = () => new File(Paths.cache, `${TTS_MODEL_ID}.tar.bz2`);
@@ -451,48 +449,79 @@ export const downloadTtsModel = async (): Promise<void> => {
 
 export const isNaturalVoiceEnabled = (): boolean => getSettings().naturalVoice;
 
-export const stopNaturalSpeech = async (): Promise<void> => {
+const cancelCurrentNatural = async (): Promise<void> => {
   playbackToken += 1;
   if (stopPlaybackTimer) {
     clearTimeout(stopPlaybackTimer);
     stopPlaybackTimer = null;
   }
-  const controller = activeStream;
-  activeStream = null;
-  if (controller) {
-    try {
-      await controller.cancel();
-    } catch {}
-  }
+
   const engine = kokoroEngine;
-  if (engine) {
+  const done = activeStreamDone;
+  if (engine && done) {
     try {
       await engine.cancelSpeechStream();
     } catch {}
+    await Promise.race([
+      done,
+      new Promise<void>((resolve) => setTimeout(resolve, 500)),
+    ]);
+    // Native clears its "stream running" flag right after emitting stream end
+    await new Promise<void>((resolve) => setTimeout(resolve, 25));
+  }
+  if (engine) {
     try {
       await engine.stopPcmPlayer();
     } catch {}
   }
+  activeStreamDone = null;
 };
 
-export const speakNatural = async (text: string, speed = 1): Promise<void> => {
+export const stopNaturalSpeech = async (): Promise<void> => {
+  latestSpeechRequest += 1;
+  await cancelCurrentNatural();
+};
+
+export const speakNatural = (text: string, speed = 1): Promise<void> => {
   const value = text?.trim();
-  if (!value) return;
+  if (!value) return Promise.resolve();
 
-  const engine = await ensureKokoroEngine();
-  await stopNaturalSpeech();
+  // Newest request wins; older queued/active utterances are cancelled.
+  const requestId = ++latestSpeechRequest;
 
-  const token = (playbackToken += 1);
-  await engine.startPcmPlayer(kokoroSampleRate, 1);
+  const task = async () => {
+    const engine = await ensureKokoroEngine();
+    if (requestId !== latestSpeechRequest) return;
 
-  let totalSamples = 0;
-  let writeChain: Promise<unknown> = Promise.resolve();
+    await cancelCurrentNatural();
+    if (requestId !== latestSpeechRequest) return;
 
-  const controller = await engine.generateSpeechStream(
-    value,
-    { speed, sid: 0 },
-    {
-      onChunk: (chunk) => {
+    const token = (playbackToken += 1);
+    await engine.startPcmPlayer(kokoroSampleRate, 1);
+    if (requestId !== latestSpeechRequest) {
+      try {
+        await engine.stopPcmPlayer();
+      } catch {}
+      return;
+    }
+
+    let resolveDone!: () => void;
+    const done = new Promise<void>((resolve) => {
+      resolveDone = resolve;
+    });
+    let finished = false;
+    const markFinished = () => {
+      if (finished) return;
+      finished = true;
+      resolveDone();
+    };
+    activeStreamDone = done;
+
+    let totalSamples = 0;
+    let writeChain: Promise<unknown> = Promise.resolve();
+
+    const handlers = {
+      onChunk: (chunk: { samples: number[] }) => {
         totalSamples += chunk.samples.length;
         writeChain = writeChain
           .then(async () => {
@@ -503,27 +532,73 @@ export const speakNatural = async (text: string, speed = 1): Promise<void> => {
           .catch(() => {});
       },
       onEnd: () => {
-        const durationMs = kokoroSampleRate > 0 ? (totalSamples / kokoroSampleRate) * 1000 : 0;
-        void writeChain.finally(() => {
-          if (token !== playbackToken) return;
-          if (stopPlaybackTimer) clearTimeout(stopPlaybackTimer);
-          stopPlaybackTimer = setTimeout(() => {
-            if (token === playbackToken) {
-              stopPlaybackTimer = null;
-              void engine.stopPcmPlayer().catch(() => {});
-            }
-          }, durationMs + 350);
-        });
+        if (token === playbackToken) {
+          const durationMs = kokoroSampleRate > 0 ? (totalSamples / kokoroSampleRate) * 1000 : 0;
+          void writeChain.finally(() => {
+            if (token !== playbackToken) return;
+            if (stopPlaybackTimer) clearTimeout(stopPlaybackTimer);
+            stopPlaybackTimer = setTimeout(() => {
+              if (token === playbackToken) {
+                stopPlaybackTimer = null;
+                void engine.stopPcmPlayer().catch(() => {});
+              }
+            }, durationMs + 350);
+          });
+        }
+        markFinished();
       },
-      onError: (event) => {
+      onError: (event: unknown) => {
         console.warn('Kokoro TTS stream error:', event);
         if (token === playbackToken) {
           void engine.stopPcmPlayer().catch(() => {});
         }
+        markFinished();
       },
+    };
+
+    let started = false;
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      if (requestId !== latestSpeechRequest) {
+        markFinished();
+        try {
+          await engine.stopPcmPlayer();
+        } catch {}
+        return;
+      }
+      try {
+        // Streaming rejects if the previous cancelled stream has not fully stopped yet.
+        await engine.generateSpeechStream(value, { speed, sid: 0 }, handlers);
+        started = true;
+        break;
+      } catch (error) {
+        lastError = error;
+        const message = String((error as any)?.message ?? error);
+        if (/already in progress/i.test(message)) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 80 * (attempt + 1)));
+          continue;
+        }
+        markFinished();
+        throw error;
+      }
     }
-  );
-  activeStream = controller;
+
+    if (!started) {
+      markFinished();
+      throw lastError instanceof Error
+        ? lastError
+        : new Error('No se pudo iniciar la síntesis de voz');
+    }
+    if (requestId !== latestSpeechRequest) {
+      try {
+        await engine.cancelSpeechStream();
+      } catch {}
+    }
+  };
+
+  const run = naturalSerial.then(task, task);
+  naturalSerial = run.catch(() => {});
+  return run;
 };
 
 export const deleteTtsModel = async (): Promise<void> => {
@@ -588,11 +663,15 @@ export const initOfflineModels = (): Promise<void> => {
       const localPath = await readLocalTtsModelPath();
       if (localPath) {
         kokoroModelPath = localPath;
-        setTtsState({ status: 'ready', progress: 100 });
+        setTtsState({ status: 'loading', progress: 100 });
         // Warm up the voice engine in the background so the first tap is fast
-        void ensureKokoroEngine().catch((error) => {
-          console.warn('No se pudo precargar la voz natural:', error);
-        });
+        void ensureKokoroEngine()
+          .then(() => {
+            setTtsState({ status: 'ready', progress: 100 });
+          })
+          .catch((error) => {
+            console.warn('No se pudo precargar la voz natural:', error);
+          });
       } else {
         await updateSetting('naturalVoice', false);
       }
