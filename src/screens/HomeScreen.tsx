@@ -4,6 +4,7 @@ import { getDocumentAsync } from 'expo-document-picker';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Book } from '../types';
 import { getDemoBook, importEpub, loadBooks, saveBooks } from '../services/bookService';
+import { SettingsModal } from '../components/SettingsModal';
 
 type RootStackParamList = {
   Home: undefined;
@@ -16,6 +17,7 @@ type HomeScreenProps = {
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
   const [books, setBooks] = useState<Book[]>([]);
+  const [showSettings, setShowSettings] = useState(false);
 
   useEffect(() => {
     const init = async () => {
@@ -77,7 +79,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Bookglish</Text>
+        <View style={styles.headerRow}>
+          <Text style={styles.headerTitle}>Bookglish</Text>
+          <TouchableOpacity
+            style={styles.settingsButton}
+            onPress={() => setShowSettings(true)}
+            accessibilityLabel="Ajustes y modelos offline"
+          >
+            <Text style={styles.settingsButtonText}>⚙️</Text>
+          </TouchableOpacity>
+        </View>
         <Text style={styles.headerSubtitle}>Tap a word to translate</Text>
       </View>
       
@@ -100,6 +111,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ navigation }) => {
       <TouchableOpacity style={styles.addButton} onPress={handleAddBook}>
         <Text style={styles.addButtonText}>+</Text>
       </TouchableOpacity>
+
+      <SettingsModal visible={showSettings} onClose={() => setShowSettings(false)} />
     </View>
   );
 };
@@ -114,6 +127,22 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingBottom: 20,
     backgroundColor: '#4A90D9',
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  settingsButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  settingsButtonText: {
+    fontSize: 20,
   },
   headerTitle: {
     fontSize: 28,

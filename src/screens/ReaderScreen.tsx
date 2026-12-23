@@ -6,8 +6,8 @@ import { WebView } from 'react-native-webview';
 import { File } from 'expo-file-system';
 import JSZip from 'jszip';
 import { Book, TranslationResult } from '../types';
-import { translateText } from '../services/translationService';
-import { speakEnglish, stopSpeaking } from '../services/ttsService';
+import { translatePreferred } from '../services/translationService';
+import { speakEnglish, speakPreferred, stopSpeaking } from '../services/ttsService';
 
 type RootStackParamList = {
   Home: undefined;
@@ -434,7 +434,7 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({ navigation, route })
     speakEnglish(word);
 
     try {
-      const result = await translateText(word, sentence);
+      const result = await translatePreferred(word, sentence);
       setTranslation(result);
       console.log('Translation result:', result.translatedText);
     } catch (error) {
@@ -532,7 +532,9 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({ navigation, route })
                       <Text style={styles.sentenceText}>{translation.sentence}</Text>
                       <TouchableOpacity
                         style={styles.speakButton}
-                        onPress={() => speakEnglish(translation.sentence!)}
+                        onPress={() => {
+                          void speakPreferred(translation.sentence!);
+                        }}
                         accessibilityLabel="Escuchar frase en inglés"
                       >
                         <Text style={styles.speakButtonText}>🔊</Text>
@@ -545,7 +547,9 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({ navigation, route })
                   <Text style={styles.originalText}>"{translation.originalText}"</Text>
                   <TouchableOpacity
                     style={styles.speakButton}
-                    onPress={() => speakEnglish(translation.originalText)}
+                    onPress={() => {
+                      void speakPreferred(translation.originalText);
+                    }}
                     accessibilityLabel="Escuchar palabra en inglés"
                   >
                     <Text style={styles.speakButtonText}>🔊</Text>

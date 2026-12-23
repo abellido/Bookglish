@@ -1,4 +1,6 @@
 import { TranslationResult } from '../types';
+import { getCachedTranslation, makeTranslationCacheKey, setCachedTranslation } from './translationCache';
+import { isOfflineTranslationEnabled, translateOffline } from './offlineModelService';
 
 const MYMEMORY_API = 'https://api.mymemory.translated.net/get';
 const REQUEST_TIMEOUT_MS = 15000;
@@ -59,4 +61,40 @@ export const translateText = async (
   } finally {
     if (timer) clearTimeout(timer);
   }
+};
+
+/**
+ * Translates with the local Opus-MT model when available, otherwise uses MyMemory.
+ * Results are cached on disk so repeated lookups are instant and work offline.
+ */
+export const translatePreferred = async (
+  word: string,
+  sentence?: string,
+  fromLang: string = 'en',
+  toLang: string = 'es'
+): Promise<TranslationResult> => {
+  const textToTranslate = (sentence || word).slice(0, 450);
+  const normalizedText = normalizeText(textToTranslate);
+  const cacheKey = makeTranslationCacheKey(normalizedText, fromLang, toLang);
+
+  const cached = await getCachedTranslation(cacheKey);
+  if (cached) {
+    return { translatedText: cached, originalText: word, sentence };
+  }
+
+  if (isOfflineTranslationEnabled()) {
+    try {
+      const translated = (await translateOffline(normalizedText)).trim();
+      if (translated) {
+        await setCachedTranslation(cacheKey, translated);
+        return { translatedText: translated, originalText: word, sentence };
+      }
+    } catch (error) {
+      console.warn('Traducción offline falló, usando MyMemory:', error);
+    }
+  }
+
+  const result = await translateText(word, sentence, fromLang, toLang);
+  await setCachedTranslation(cacheKey, result.translatedText);
+  return result;
 };
