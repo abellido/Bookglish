@@ -589,6 +589,10 @@ export const initOfflineModels = (): Promise<void> => {
       if (localPath) {
         kokoroModelPath = localPath;
         setTtsState({ status: 'ready', progress: 100 });
+        // Warm up the voice engine in the background so the first tap is fast
+        void ensureKokoroEngine().catch((error) => {
+          console.warn('No se pudo precargar la voz natural:', error);
+        });
       } else {
         await updateSetting('naturalVoice', false);
       }

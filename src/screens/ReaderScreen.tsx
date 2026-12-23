@@ -7,7 +7,7 @@ import { File } from 'expo-file-system';
 import JSZip from 'jszip';
 import { Book, TranslationResult } from '../types';
 import { translatePreferred } from '../services/translationService';
-import { speakEnglish, speakPreferred, stopSpeaking } from '../services/ttsService';
+import { speakPreferred, stopSpeaking } from '../services/ttsService';
 
 type RootStackParamList = {
   Home: undefined;
@@ -430,8 +430,8 @@ export const ReaderScreen: React.FC<ReaderScreenProps> = ({ navigation, route })
     setShowTranslation(true);
     setTranslation(null);
 
-    // Pronounce the tapped word immediately
-    speakEnglish(word);
+    // Pronounce the tapped word immediately (natural voice if enabled, otherwise system)
+    void speakPreferred(word);
 
     try {
       const result = await translatePreferred(word, sentence);
