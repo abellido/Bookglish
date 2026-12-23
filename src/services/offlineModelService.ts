@@ -449,6 +449,53 @@ export const downloadTtsModel = async (): Promise<void> => {
 
 export const isNaturalVoiceEnabled = (): boolean => getSettings().naturalVoice;
 
+export type KokoroVoice = {
+  id: number;
+  name: string;
+  label: string;
+};
+
+// Speaker IDs 0-27 of the Kokoro v1.0 voices.bin (English voices).
+export const KOKORO_ENGLISH_VOICES: KokoroVoice[] = [
+  { id: 0, name: 'af_alloy', label: 'EE. UU. ♀' },
+  { id: 1, name: 'af_aoede', label: 'EE. UU. ♀' },
+  { id: 2, name: 'af_bella', label: 'EE. UU. ♀ ⭐' },
+  { id: 3, name: 'af_heart', label: 'EE. UU. ♀ ⭐' },
+  { id: 4, name: 'af_jessica', label: 'EE. UU. ♀' },
+  { id: 5, name: 'af_kore', label: 'EE. UU. ♀' },
+  { id: 6, name: 'af_nicole', label: 'EE. UU. ♀' },
+  { id: 7, name: 'af_nova', label: 'EE. UU. ♀' },
+  { id: 8, name: 'af_river', label: 'EE. UU. ♀' },
+  { id: 9, name: 'af_sarah', label: 'EE. UU. ♀' },
+  { id: 10, name: 'af_sky', label: 'EE. UU. ♀' },
+  { id: 11, name: 'am_adam', label: 'EE. UU. ♂' },
+  { id: 12, name: 'am_echo', label: 'EE. UU. ♂' },
+  { id: 13, name: 'am_eric', label: 'EE. UU. ♂' },
+  { id: 14, name: 'am_fenrir', label: 'EE. UU. ♂' },
+  { id: 15, name: 'am_liam', label: 'EE. UU. ♂' },
+  { id: 16, name: 'am_michael', label: 'EE. UU. ♂' },
+  { id: 17, name: 'am_onyx', label: 'EE. UU. ♂' },
+  { id: 18, name: 'am_puck', label: 'EE. UU. ♂' },
+  { id: 19, name: 'am_santa', label: 'EE. UU. ♂' },
+  { id: 20, name: 'bf_alice', label: 'Reino Unido ♀' },
+  { id: 21, name: 'bf_emma', label: 'Reino Unido ♀' },
+  { id: 22, name: 'bf_isabella', label: 'Reino Unido ♀' },
+  { id: 23, name: 'bf_lily', label: 'Reino Unido ♀' },
+  { id: 24, name: 'bm_daniel', label: 'Reino Unido ♂' },
+  { id: 25, name: 'bm_fable', label: 'Reino Unido ♂' },
+  { id: 26, name: 'bm_george', label: 'Reino Unido ♂' },
+  { id: 27, name: 'bm_lewis', label: 'Reino Unido ♂' },
+];
+
+export const getSelectedVoiceId = (): number => {
+  const id = getSettings().ttsVoiceId;
+  return Number.isFinite(id) && id >= 0 && id <= 53 ? id : 3;
+};
+
+export const setSelectedVoiceId = async (voiceId: number): Promise<void> => {
+  await updateSetting('ttsVoiceId', voiceId);
+};
+
 const cancelCurrentNatural = async (): Promise<void> => {
   playbackToken += 1;
   if (stopPlaybackTimer) {
@@ -482,9 +529,14 @@ export const stopNaturalSpeech = async (): Promise<void> => {
   await cancelCurrentNatural();
 };
 
-export const speakNatural = (text: string, speed = 1): Promise<void> => {
+export const speakNatural = (
+  text: string,
+  speed = 1,
+  voiceId?: number
+): Promise<void> => {
   const value = text?.trim();
   if (!value) return Promise.resolve();
+  const sid = voiceId ?? getSelectedVoiceId();
 
   // Newest request wins; older queued/active utterances are cancelled.
   const requestId = ++latestSpeechRequest;
@@ -568,7 +620,7 @@ export const speakNatural = (text: string, speed = 1): Promise<void> => {
       }
       try {
         // Streaming rejects if the previous cancelled stream has not fully stopped yet.
-        await engine.generateSpeechStream(value, { speed, sid: 0 }, handlers);
+        await engine.generateSpeechStream(value, { speed, sid }, handlers);
         started = true;
         break;
       } catch (error) {

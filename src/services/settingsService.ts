@@ -3,11 +3,13 @@ import { File, Paths } from 'expo-file-system';
 export type AppSettings = {
   offlineTranslation: boolean;
   naturalVoice: boolean;
+  ttsVoiceId: number;
 };
 
 const DEFAULT_SETTINGS: AppSettings = {
   offlineTranslation: false,
   naturalVoice: false,
+  ttsVoiceId: 3, // af_heart
 };
 
 const getSettingsFile = () => new File(Paths.document, 'settings.json');

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -11,12 +11,15 @@ import {
   View,
 } from 'react-native';
 import {
+  KOKORO_ENGLISH_VOICES,
   TTS_MODEL_SIZE_MB,
   TRANSLATION_MODEL_SIZE_MB,
   deleteTranslationModel,
   deleteTtsModel,
   downloadTranslationModel,
   downloadTtsModel,
+  getSelectedVoiceId,
+  setSelectedVoiceId,
   translateOffline,
   useOfflineModels,
   type ModelState,
@@ -114,6 +117,13 @@ export const SettingsModal: React.FC<Props> = ({ visible, onClose }) => {
   const [testResult, setTestResult] = useState<string | null>(null);
   const [testingTranslation, setTestingTranslation] = useState(false);
   const [testingVoice, setTestingVoice] = useState(false);
+  const [selectedVoiceId, setSelectedVoiceIdState] = useState(getSelectedVoiceId());
+
+  useEffect(() => {
+    if (visible) {
+      setSelectedVoiceIdState(getSelectedVoiceId());
+    }
+  }, [visible]);
 
   const handleDownloadTranslation = () => {
     setTestResult(null);
@@ -150,6 +160,13 @@ export const SettingsModal: React.FC<Props> = ({ visible, onClose }) => {
     } finally {
       setTestingVoice(false);
     }
+  };
+
+  const handleSelectVoice = async (voiceId: number) => {
+    setSelectedVoiceIdState(voiceId);
+    await setSelectedVoiceId(voiceId);
+    // Preview the newly selected voice (stops any previous utterance)
+    void speakPreferred('Hello! This is how I sound reading an English book.');
   };
 
   const handleDeleteTts = () => {
@@ -227,6 +244,36 @@ export const SettingsModal: React.FC<Props> = ({ visible, onClose }) => {
               onAction={handleTestVoice}
               onDelete={handleDeleteTts}
             />
+
+            {models.tts.status === 'ready' && (
+              <View style={styles.voiceSection}>
+                <Text style={styles.voiceTitle}>Elegir voz</Text>
+                <Text style={styles.voiceSubtitle}>
+                  Voces en inglés de Kokoro (⭐ = las mejor valoradas). Toca una para seleccionarla
+                  y escucharla.
+                </Text>
+                <View style={styles.voiceGrid}>
+                  {KOKORO_ENGLISH_VOICES.map((voice) => {
+                    const active = voice.id === selectedVoiceId;
+                    return (
+                      <TouchableOpacity
+                        key={voice.id}
+                        style={[styles.voiceChip, active && styles.voiceChipActive]}
+                        onPress={() => {
+                          void handleSelectVoice(voice.id);
+                        }}
+                      >
+                        <Text
+                          style={[styles.voiceChipText, active && styles.voiceChipTextActive]}
+                        >
+                          {voice.name} · {voice.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+            )}
 
             <View style={styles.footer}>
               <Text style={styles.footerTitle}>Créditos y licencias</Text>
@@ -381,6 +428,50 @@ const styles = StyleSheet.create({
     backgroundColor: '#EAF2FB',
     borderRadius: 10,
     padding: 10,
+  },
+  voiceSection: {
+    backgroundColor: '#F8F9FA',
+    borderRadius: 14,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#E8ECF0',
+  },
+  voiceTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#2C3E50',
+    marginBottom: 4,
+  },
+  voiceSubtitle: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: '#8E9AAF',
+    marginBottom: 10,
+  },
+  voiceGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  voiceChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#D5DBE3',
+    backgroundColor: '#FFFFFF',
+  },
+  voiceChipActive: {
+    backgroundColor: '#4A90D9',
+    borderColor: '#4A90D9',
+  },
+  voiceChipText: {
+    fontSize: 12,
+    color: '#2C3E50',
+  },
+  voiceChipTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '600',
   },
   footer: {
     marginTop: 4,
