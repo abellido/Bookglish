@@ -3,11 +3,18 @@
 # dependencies
 node_modules/
 
+# Local / copyrighted test books (demo.epub is the public-domain sample)
+assets/*.epub
+!assets/demo.epub
+
 # Expo
 .expo/
 dist/
 web-build/
 expo-env.d.ts
+
+# Yarn
+.yarn/
 
 # Native
 .kotlin/
