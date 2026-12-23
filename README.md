@@ -13,6 +13,7 @@ Lector de libros EPUB en inglés con traducción al español y pronunciación. I
 - **Pronunciación**:
   - Al tocar una palabra se pronuncia al instante con la voz del sistema (`expo-speech`).
   - En el popup hay botones 🔊 para escuchar palabra y oración con **voz natural offline** Kokoro-82M int8 (`react-native-sherpa-onnx`, descarga única de ~132 MB, ~186 MB en disco), con fallback a la voz del sistema.
+  - **Selector de voz**: 28 voces inglesas de Kokoro (EE. UU. y Reino Unido, femeninas y masculinas); se elige en Ajustes y se guarda entre sesiones.
 - **Ajustes** (⚙️ en la pantalla principal): descargar/borrar modelos offline con progreso, probar la traducción y la voz, créditos y licencias.
 
 ## Requisitos
